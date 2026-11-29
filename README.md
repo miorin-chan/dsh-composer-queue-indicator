@@ -2,11 +2,10 @@
 
 [简体中文](README.zh.md)
 
-While the agent is busy, the **Send** button shows an arrow above two stacked lines when Enter would queue the draft.
-Hold Cmd or Ctrl to preview the complementary **Mod+Enter** action.
-Release it to return to the default icon.
-Clicking still uses the native default send action, even while a modifier is held.
-The plugin does not change either shortcut.
+While the agent is busy, an arrow above two stacked lines on **Send** means clicking will queue the draft.
+Hold Cmd or Ctrl to switch the icon and mouse click to the complementary **Mod+Enter** action.
+Release the key to restore the default action.
+Keyboard shortcuts are unchanged, and the native tooltip still names the default action.
 
 Requires the Web client on DeepSeek Harness `0.2.2-rc.5`.
 Enable **Queue send indicator** in **Session Modular Improvement Plan**.

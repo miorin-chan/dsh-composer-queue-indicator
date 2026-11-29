@@ -1,3 +1,6 @@
+# DSH packages are compile-time declarations here. The host supplies their peers.
+autoInstallPeers: false
+
 # esbuild uses its optional platform binary.
 allowBuilds:
   'esbuild@0.28.2': false
