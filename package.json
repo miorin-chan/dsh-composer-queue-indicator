@@ -1,6 +1,6 @@
 {
   "name": "@miorin/dsh-composer-queue-indicator",
-  "version": "0.1.0",
+  "version": "0.1.2",
   "license": "MIT",
   "description": "Shows a queue icon when Enter or Mod+Enter would queue the message.",
   "type": "module",
@@ -34,7 +34,7 @@
     "README.zh.md"
   ],
   "engines": {
-    "dsh": ">=0.2.3-alpha.4"
+    "dsh": ">=0.2.3-alpha.4 <0.2.4-0"
   },
   "dsh": {
     "bundle": {
