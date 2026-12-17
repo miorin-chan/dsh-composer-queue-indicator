@@ -169,7 +169,15 @@ test('shows queue on the native Queue label without Mod and on Steer with Mod', 
   overlay.dispose()
 })
 
-test('tracks Ctrl and Meta without consuming keys and clears on release, blur, visibility changes and unload', () => {
+function pointer(target, type, { ctrlKey = false, metaKey = false, altKey = false, shiftKey = false, altGraph = false } = {}) {
+  const event = Object.assign(new Event(type, { cancelable: true }), {
+    ctrlKey, metaKey, altKey, shiftKey, getModifierState: name => name === 'AltGraph' && altGraph,
+  })
+  target.dispatchEvent(event)
+  assert.equal(event.defaultPrevented, false)
+}
+
+test('tracks Ctrl and Meta without consuming keys and clears on release, pointer input, focus/blur, visibility changes and unload', () => {
   const overlay = mount()
   const { window, document } = overlay
   assert.equal(overlay.accelerated, false)
@@ -179,15 +187,34 @@ test('tracks Ctrl and Meta without consuming keys and clears on release, blur, v
   assert.equal(overlay.accelerated, false)
   key(window, 'keyup', 'Control', { metaKey: true })
   assert.equal(overlay.accelerated, true)
-  key(window, 'keyup', 'Meta')
+  key(window, 'keyup', 'Meta', { metaKey: true })
   assert.equal(overlay.accelerated, false)
   key(window, 'keydown', 'Control')
   assert.equal(overlay.accelerated, true)
+  for (const extra of ['Alt', 'Shift', 'AltGraph']) {
+    key(window, 'keydown', 'Meta')
+    assert.equal(overlay.accelerated, true)
+    key(window, 'keydown', extra, { metaKey: true })
+    assert.equal(overlay.accelerated, false)
+  }
   for (const flags of [{ altKey: true }, { shiftKey: true }, { altGraph: true }]) {
     key(window, 'keydown', 'x', { ctrlKey: true, ...flags })
     assert.equal(overlay.accelerated, false)
   }
-  for (const [target, type] of [[window, 'blur'], [document, 'visibilitychange']]) {
+  for (const type of ['pointermove', 'pointerdown', 'mousedown']) {
+    pointer(window, type, { metaKey: true })
+    assert.equal(overlay.accelerated, false)
+    key(window, 'keydown', 'Meta')
+    assert.equal(overlay.accelerated, true)
+    pointer(window, type, { metaKey: true })
+    assert.equal(overlay.accelerated, true)
+    pointer(window, type, { metaKey: false })
+    assert.equal(overlay.accelerated, false)
+    key(window, 'keydown', 'Control')
+    pointer(window, type, { ctrlKey: true, shiftKey: true })
+    assert.equal(overlay.accelerated, false)
+  }
+  for (const [target, type] of [[window, 'blur'], [window, 'focus'], [document, 'visibilitychange']]) {
     key(window, 'keydown', 'Control')
     target.dispatchEvent(new Event(type))
     assert.equal(overlay.accelerated, false)
