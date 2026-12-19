@@ -10,16 +10,25 @@ const SLOT = 'conversation.input.overlay'
 const LOCALE = 'conversation'
 const MARKER = 'data-dsh-composer-queue-indicator'
 const ACCELERATED = `${MARKER}-accelerated`
+const TOOLTIP_LABEL = `${MARKER}-tooltip`
 const CARD = '[data-composer-card]'
 const EDITOR = '> [data-input-scroll] [data-composer-input][contenteditable="true"][data-phase="plain"]:not([data-composer-composing])'
 const GLYPH = 'path("M8 1 L12 5 L10.75 6.25 L8.875 4.375 V8.5 H7.125 V4.375 L5.25 6.25 L4 5 Z M2 10 H14 V11.75 H2 Z M4 13 H12 V14.75 H4 Z")'
 
 type ResolveInput = () => SessionInput | undefined
+type SubscribeAccelerated = (listener: (active: boolean) => void) => () => void
 
 export const inject = ['slots', 'sessions', 'conversation']
 
 export function apply(ctx: Context): void {
-  ctx.effect(observeAcceleratedEnter, `${ID}: keyboard modifier`)
+  const listeners = new Set<(active: boolean) => void>()
+  const subscribeAccelerated: SubscribeAccelerated = listener => {
+    listeners.add(listener)
+    return () => { listeners.delete(listener) }
+  }
+  ctx.effect(() => observeAcceleratedEnter(active => {
+    for (const listener of listeners) listener(active)
+  }), `${ID}: keyboard modifier`)
   ctx.effect(() => ctx.slots.inject(SLOT, () => ctx.slots.register({
     name: SLOT, id: ID, locale: LOCALE,
     inject: (sessionId: Parameters<Context['sessions']['binding']>[0]) => ({
@@ -27,6 +36,7 @@ export function apply(ctx: Context): void {
         const binding = ctx.sessions.binding(sessionId)
         return binding === undefined ? undefined : ctx.conversation.input.for(binding.ctx)
       },
+      subscribeAccelerated,
     }),
   }, QueueGlyph)), `${ID}: composer overlay`)
 }
@@ -37,13 +47,14 @@ type ModifierEvent = Pick<MouseEvent | KeyboardEvent, 'ctrlKey' | 'metaKey' | 'a
   getModifierState?(keyArg: string): boolean
 }
 
-function observeAcceleratedEnter(): () => void {
+function observeAcceleratedEnter(onChange: (active: boolean) => void): () => void {
   let active = false
   const root = document.documentElement
   const set = (next: boolean) => {
     if (active === next) return
     active = next
     root.toggleAttribute(ACCELERATED, next)
+    onChange(next)
   }
   // Match the native composer keymap (0.2.2-rc.5, input/editor/keymap.ts):
   // either Ctrl or Meta, but no Shift, Alt, AltGraph, or Ctrl+Meta chord.
@@ -65,7 +76,7 @@ function observeAcceleratedEnter(): () => void {
   document.addEventListener('visibilitychange', reset, { signal })
   return () => {
     controller.abort()
-    active = false
+    set(false)
     root.removeAttribute(ACCELERATED)
   }
 }
@@ -81,7 +92,10 @@ function isAccelerated(event: ModifierEvent): boolean {
   return control !== meta && !alt && !shift && !altGraph
 }
 
-function QueueGlyph({ t, resolveInput }: PropsLocale<typeof LOCALE> & { resolveInput: ResolveInput }) {
+function QueueGlyph({ t, resolveInput, subscribeAccelerated }: PropsLocale<typeof LOCALE> & {
+  resolveInput: ResolveInput
+  subscribeAccelerated: SubscribeAccelerated
+}) {
   const plainLabels = [t('input.send'), t('input.stop'), t('input.sending'), t('input.continue')]
   const queue = t('input.send.queue')
   const steer = t('input.send.steer')
@@ -94,7 +108,8 @@ function QueueGlyph({ t, resolveInput }: PropsLocale<typeof LOCALE> & { resolveI
     ref(style: HTMLStyleElement | null) {
       dispose?.()
       dispose = style === null || steerButton === null
-        ? undefined : bindAlternateClick(style, queueButton, steerButton, resolveInput)
+        ? undefined
+        : bindAlternateAction(style, { queue: queueButton, steer: steerButton }, { queue, steer }, resolveInput, subscribeAccelerated)
     },
     children: queueStyles(queueButton, steerButton),
   })
@@ -108,20 +123,169 @@ function primaryButton(label: string): string {
   return `> div > div > button[type="button"][aria-busy="false"][aria-label="${escaped}"]:enabled:has(> svg[aria-hidden="true"])`
 }
 
-function bindAlternateClick(style: HTMLStyleElement, queue: string, steer: string, resolveInput: ResolveInput) {
+interface AlternateSelectors {
+  readonly queue: string
+  readonly steer: string
+}
+
+interface AlternateLabels {
+  readonly queue: string
+  readonly steer: string
+}
+
+interface AlternateTarget {
+  readonly button: HTMLButtonElement
+  readonly currentLabel: string
+  readonly alternateLabel: string
+  readonly mode: 'queue' | 'steer'
+}
+
+function safeMatches(element: Element, selector: string): boolean {
+  try {
+    return typeof element.matches === 'function' && element.matches(selector)
+  } catch {
+    return false
+  }
+}
+
+function isButtonVisible(button: Element): boolean {
+  const view = button.ownerDocument?.defaultView
+  if (view === null || view === undefined || typeof view.getComputedStyle !== 'function') return true
+  const style = view.getComputedStyle(button)
+  return style.visibility !== 'hidden' && style.display !== 'none'
+}
+
+function matchesTooltipAnchor(tip: HTMLElement, anchor: DOMRect): boolean {
+  if (tip.style?.visibility === 'hidden') {
+    const left = Number.parseFloat(tip.style.left)
+    const top = Number.parseFloat(tip.style.top)
+    return Number.isFinite(left) && Number.isFinite(top)
+      && Math.abs(left - anchor.left) <= 2 && Math.abs(top - anchor.top) <= 2
+  }
+  if (typeof tip.getBoundingClientRect !== 'function') return true
+  const rect = tip.getBoundingClientRect()
+  if (rect.width === 0 && rect.height === 0) return false
+  return rect.right >= anchor.left - 24 && rect.left <= anchor.right + 24
+    && rect.bottom >= anchor.top - 24 && rect.top <= anchor.bottom + 24
+}
+
+function findNativeTooltip(doc: Document, button: Element, expectedLabel: string): HTMLElement | null {
+  const body = doc.body
+  if (body === null || body === undefined || typeof body.querySelectorAll !== 'function') return null
+  const tooltips = body.querySelectorAll<HTMLElement>(
+    ':scope > [role="tooltip"][data-portal]:not([data-has-shortcut]):not([data-pinned])',
+  )
+  const anchor = typeof button.getBoundingClientRect === 'function' ? button.getBoundingClientRect() : null
+  const hasAnchorRect = anchor !== null && (anchor.width > 0 || anchor.height > 0)
+  for (const tip of tooltips) {
+    if (tip.children.length !== 1) continue
+    if (tip.firstElementChild?.textContent !== expectedLabel) continue
+    if (!hasAnchorRect || matchesTooltipAnchor(tip, anchor)) return tip
+  }
+  return null
+}
+
+function bindAlternateAction(
+  style: HTMLStyleElement,
+  selectors: AlternateSelectors,
+  labels: AlternateLabels,
+  resolveInput: ResolveInput,
+  subscribeAccelerated: SubscribeAccelerated,
+) {
   const card = style.closest<HTMLDivElement>(CARD)
-  const { documentElement } = style.ownerDocument
+  const doc = style.ownerDocument
+  const { documentElement } = doc
   if (card === null || !CSS.supports('clip-path', GLYPH)) return
+
+  let hoveredButton: Element | null = null
+  let focusedButton: Element | null = null
+  let taggedTooltip: HTMLElement | null = null
+  let bodyObserver: MutationObserver | null = null
+  let cardObserver: MutationObserver | null = null
+
+  const clearTaggedTooltip = () => {
+    if (taggedTooltip === null) return
+    taggedTooltip.removeAttribute(TOOLTIP_LABEL)
+    taggedTooltip = null
+  }
+
+  const resolveTarget = (candidate?: Element | null): AlternateTarget | null => {
+    if (card.closest('[inert]') !== null || card.querySelector(`:scope ${EDITOR}`) === null) return null
+    const steerBtn = card.querySelector<HTMLButtonElement>(`:scope ${selectors.steer}`)
+    if (steerBtn !== null && (candidate === undefined || steerBtn === candidate)
+      && steerBtn.closest('[inert]') === null && isButtonVisible(steerBtn)) {
+      return { button: steerBtn, currentLabel: labels.steer, alternateLabel: labels.queue, mode: 'queue' }
+    }
+    const queueBtn = card.querySelector<HTMLButtonElement>(`:scope ${selectors.queue}`)
+    if (queueBtn !== null && (candidate === undefined || queueBtn === candidate)
+      && queueBtn.closest('[inert]') === null && isButtonVisible(queueBtn)) {
+      return { button: queueBtn, currentLabel: labels.queue, alternateLabel: labels.steer, mode: 'steer' }
+    }
+    return null
+  }
+
+  const isButtonActive = (button: Element, leavingHover?: Element, leavingFocus?: Element): boolean =>
+    (button !== leavingHover && (hoveredButton === button || safeMatches(button, ':hover')))
+    || (button !== leavingFocus && (focusedButton === button || doc.activeElement === button))
+
+  const syncTooltip = (leavingHover?: Element, leavingFocus?: Element) => {
+    if (!documentElement.hasAttribute(ACCELERATED)) {
+      clearTaggedTooltip()
+      return
+    }
+    const target = resolveTarget()
+    if (target === null || !isButtonActive(target.button, leavingHover, leavingFocus)) {
+      clearTaggedTooltip()
+      return
+    }
+    const tip = findNativeTooltip(doc, target.button, target.currentLabel)
+    if (tip === null) {
+      clearTaggedTooltip()
+      return
+    }
+    if (taggedTooltip !== null && taggedTooltip !== tip) clearTaggedTooltip()
+    if (tip.getAttribute(TOOLTIP_LABEL) !== target.alternateLabel) {
+      tip.setAttribute(TOOLTIP_LABEL, target.alternateLabel)
+    }
+    taggedTooltip = tip
+  }
+
+  const disconnectObservers = () => {
+    bodyObserver?.disconnect()
+    bodyObserver = null
+    cardObserver?.disconnect()
+    cardObserver = null
+  }
+
+  const updateObservers = (active: boolean) => {
+    if (!active) {
+      disconnectObservers()
+      return
+    }
+    if (typeof MutationObserver !== 'function') return
+    if (bodyObserver === null && doc.body !== null && doc.body !== undefined) {
+      bodyObserver = new MutationObserver(() => syncTooltip())
+      bodyObserver.observe(doc.body, { childList: true })
+    }
+    if (cardObserver === null) {
+      cardObserver = new MutationObserver(() => syncTooltip())
+      cardObserver.observe(card, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ['aria-label', 'disabled', 'aria-busy', 'data-phase', 'data-composer-composing', 'inert'],
+      })
+    }
+  }
 
   const onClick = (event: MouseEvent) => {
     // Leave ordinary clicks, context menus, and non-pointer activation to DSH.
     if (event.defaultPrevented || event.button !== 0 || event.detail === 0
       || !documentElement.hasAttribute(ACCELERATED) || !isAccelerated(event)) return
     const button = event.target instanceof Element ? event.target.closest('button') : null
-    if (button === null || button.closest(CARD) !== card || button.closest('[inert]') !== null) return
-    const mode = button === card.querySelector(`:scope ${steer}`) ? 'queue'
-      : button === card.querySelector(`:scope ${queue}`) ? 'steer' : null
-    if (mode === null || card.querySelector(`:scope ${EDITOR}`) === null) return
+    if (button === null || button.closest(CARD) !== card) return
+    const target = resolveTarget(button)
+    if (target === null) return
     const input = resolveInput()
     if (input === undefined) return
 
@@ -129,11 +293,66 @@ function bindAlternateClick(style: HTMLStyleElement, queue: string, steer: strin
     // session input machine with the explicit mode, exactly once and as a click.
     event.preventDefault()
     event.stopPropagation()
-    input.submit(mode, 'click')
+    input.submit(target.mode, 'click')
   }
+
+  const onPointerOver = (event: PointerEvent) => {
+    if (event.pointerType === 'touch') return
+    const button = event.target instanceof Element ? event.target.closest('button') : null
+    hoveredButton = button !== null && button.closest(CARD) === card ? button : null
+    if (documentElement.hasAttribute(ACCELERATED)) syncTooltip()
+  }
+
+  const onPointerOut = (event: PointerEvent) => {
+    if (hoveredButton === null) return
+    const related = event.relatedTarget
+    if (related instanceof Element && typeof hoveredButton.contains === 'function' && hoveredButton.contains(related)) return
+    const leaving = hoveredButton
+    hoveredButton = null
+    syncTooltip(leaving, undefined)
+  }
+
+  const onFocusIn = (event: FocusEvent) => {
+    const button = event.target instanceof Element ? event.target.closest('button') : null
+    focusedButton = button !== null && button.closest(CARD) === card ? button : null
+    if (documentElement.hasAttribute(ACCELERATED)) syncTooltip()
+  }
+
+  const onFocusOut = (event: FocusEvent) => {
+    const target = event.target instanceof Element ? event.target.closest('button') : null
+    const leaving = focusedButton ?? (target !== null && target.closest(CARD) === card ? target : null)
+    if (leaving === null) return
+    const related = event.relatedTarget
+    if (related instanceof Element && typeof leaving.contains === 'function' && leaving.contains(related)) return
+    focusedButton = null
+    syncTooltip(undefined, leaving)
+  }
+
   const lifetime = new AbortController()
-  card.addEventListener('click', onClick, { capture: true, signal: lifetime.signal })
-  return () => { lifetime.abort() }
+  const { signal } = lifetime
+  card.addEventListener('click', onClick, { capture: true, signal })
+  card.addEventListener('pointerover', onPointerOver as EventListener, { capture: true, passive: true, signal })
+  card.addEventListener('pointerout', onPointerOut as EventListener, { capture: true, passive: true, signal })
+  card.addEventListener('focusin', onFocusIn as EventListener, { capture: true, passive: true, signal })
+  card.addEventListener('focusout', onFocusOut as EventListener, { capture: true, passive: true, signal })
+
+  const unsubscribe = subscribeAccelerated(active => {
+    updateObservers(active)
+    syncTooltip()
+  })
+  if (documentElement.hasAttribute(ACCELERATED)) {
+    updateObservers(true)
+    syncTooltip()
+  }
+
+  return () => {
+    unsubscribe()
+    lifetime.abort()
+    disconnectObservers()
+    clearTaggedTooltip()
+    hoveredButton = null
+    focusedButton = null
+  }
 }
 
 function queueStyles(queue: string, steer: string | null): string {
@@ -142,6 +361,12 @@ function queueStyles(queue: string, steer: string | null): string {
     :root:not([${ACCELERATED}]) ${card} ${queue},
     :root[${ACCELERATED}] ${card} ${steer}
   )`
+  const tooltipSwap = steer === null ? '' : `
+  [role="tooltip"][${TOOLTIP_LABEL}] > span:first-child { display: none; }
+  [role="tooltip"][${TOOLTIP_LABEL}]::after {
+    content: attr(${TOOLTIP_LABEL});
+    min-width: 0;
+  }`
   // Compact arrow over two stacked lines. A CSS path needs no image load.
   return `
 @supports (clip-path: ${GLYPH}) {
@@ -154,7 +379,7 @@ function queueStyles(queue: string, steer: string | null): string {
     background: currentColor;
     clip-path: ${GLYPH};
     pointer-events: none;
-  }
+  }${tooltipSwap}
   @media (forced-colors: active) {
     ${primary}::after { forced-color-adjust: none; background: ButtonText; }
   }

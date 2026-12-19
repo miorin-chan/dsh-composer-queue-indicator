@@ -19,17 +19,91 @@ await import('../client.js')
 delete globalThis.window
 
 const accelerated = `data-${id}-accelerated`
+const tooltipAttr = `data-${id}-tooltip`
+
+class TooltipFixture {
+  attributes = new Map<string, string>()
+  style: { visibility?: string; left?: string; top?: string } = {}
+  firstElementChild: { textContent: string }
+  children: unknown[]
+  rect: { left: number; right: number; top: number; bottom: number; width: number; height: number }
+
+  constructor(text: string, {
+    rect = { left: 180, right: 240, top: 68, bottom: 92, width: 60, height: 24 },
+    style = { visibility: 'visible' },
+    portal = true,
+    hasShortcut = false,
+    pinned = false,
+    extraChildren = 0,
+  } = {}) {
+    this.firstElementChild = { textContent: text }
+    this.children = [this.firstElementChild, ...Array.from({ length: extraChildren }, () => ({}))]
+    this.rect = rect
+    this.style = style
+    if (portal) this.attributes.set('data-portal', 'true')
+    if (hasShortcut) this.attributes.set('data-has-shortcut', 'true')
+    if (pinned) this.attributes.set('data-pinned', 'true')
+  }
+
+  getAttribute(name: string) { return this.attributes.get(name) ?? null }
+  setAttribute(name: string, value: string) { this.attributes.set(name, value) }
+  removeAttribute(name: string) { this.attributes.delete(name) }
+  hasAttribute(name: string) { return this.attributes.has(name) }
+  getBoundingClientRect() { return this.rect }
+}
+
+class FakeMutationObserver {
+  static instances: FakeMutationObserver[] = []
+  callback: () => void
+  targets = new Set<unknown>()
+
+  constructor(callback: () => void) {
+    this.callback = callback
+    FakeMutationObserver.instances.push(this)
+  }
+
+  observe(target: unknown) { this.targets.add(target) }
+  disconnect() { this.targets.clear() }
+  static notify(target: unknown) {
+    for (const observer of [...FakeMutationObserver.instances]) {
+      if (observer.targets.has(target)) observer.callback()
+    }
+  }
+}
 
 function mount() {
   const attrs = new Set<string>()
-  const window = new EventTarget()
-  const document = Object.assign(new EventTarget(), { documentElement: {
-    hasAttribute(name) { return attrs.has(name) },
-    toggleAttribute(name, force) { if (force) attrs.add(name); else attrs.delete(name) },
-    removeAttribute(name) { attrs.delete(name) },
-  } })
+  const window = Object.assign(new EventTarget(), {
+    getComputedStyle(el: ElementFixture) {
+      return { visibility: el.visibility ?? 'visible', display: el.display ?? 'inline-flex' }
+    },
+  })
+  const tooltips: TooltipFixture[] = []
+  const body = {
+    querySelectorAll(selector: string) {
+      assert.match(selector, /^:scope > \[role="tooltip"\]\[data-portal\]/u)
+      return tooltips.filter(tip =>
+        tip.hasAttribute('data-portal')
+        && !(selector.includes(':not([data-has-shortcut])') && tip.hasAttribute('data-has-shortcut'))
+        && !(selector.includes(':not([data-pinned])') && tip.hasAttribute('data-pinned')))
+    },
+  }
+  const document = Object.assign(new EventTarget(), {
+    activeElement: null as ElementFixture | null,
+    defaultView: window,
+    body,
+    documentElement: {
+      hasAttribute(name: string) { return attrs.has(name) },
+      toggleAttribute(name: string, force?: boolean) { if (force) attrs.add(name); else attrs.delete(name) },
+      removeAttribute(name: string) { attrs.delete(name) },
+    },
+  })
   const browser = { supportsGlyph: true }
-  Object.assign(globalThis, { window, document, Element: ElementFixture, CSS: { supports: () => browser.supportsGlyph } })
+  FakeMutationObserver.instances = []
+  Object.assign(globalThis, {
+    window, document, Element: ElementFixture, MutationObserver: FakeMutationObserver,
+    CSS: { supports: () => browser.supportsGlyph },
+  })
   let renderEntry
   const disposers = []
   const detachments = []
@@ -66,7 +140,7 @@ function mount() {
     },
     dispose() { for (const dispose of disposers) dispose() },
     get accelerated() { return attrs.has(accelerated) },
-    window, document, browser, sessions, submissions,
+    window, document, body, tooltips, browser, sessions, submissions,
   }
 }
 
@@ -74,7 +148,17 @@ const cardSelector = '[data-composer-card]'
 
 class ElementFixture extends EventTarget {
   routes = new Map()
-  closest(selector) { return this.routes.get(selector) ?? null }
+  hovered = false
+  visibility = 'visible'
+  display = 'inline-flex'
+  ownerDocument: unknown = null
+  rect = { left: 193, right: 227, top: 100, bottom: 134, width: 34, height: 34 }
+  childrenSet = new Set<ElementFixture>()
+
+  closest(selector: string) { return this.routes.get(selector) ?? null }
+  matches(selector: string) { return selector === ':hover' ? this.hovered : false }
+  contains(node: unknown) { return node === this || this.childrenSet.has(node as ElementFixture) }
+  getBoundingClientRect() { return this.rect }
 }
 
 class ComposerFixture extends ElementFixture {
@@ -87,9 +171,13 @@ class ComposerFixture extends ElementFixture {
 
   constructor(document) {
     super()
+    this.ownerDocument = document
     this.style = Object.assign(new ElementFixture(), { ownerDocument: document })
     this.style.routes.set(cardSelector, this)
+    this.button.ownerDocument = document
+    this.button.childrenSet.add(this.icon)
     this.button.routes.set('button', this.button).set(cardSelector, this)
+    this.icon.ownerDocument = document
     this.icon.routes.set('button', this.button)
   }
 
@@ -111,6 +199,34 @@ class ComposerFixture extends ElementFixture {
     Object.defineProperty(event, 'target', { value: target })
     this.dispatchEvent(event)
     return { canceled: event.defaultPrevented, stopped: event.cancelBubble }
+  }
+
+  pointerOver({ target = this.icon, pointerType = 'mouse', relatedTarget = null } = {}) {
+    if (pointerType !== 'touch' && (target === this.button || target === this.icon)) this.button.hovered = true
+    const event = Object.assign(new Event('pointerover', { bubbles: true }), { pointerType, relatedTarget })
+    Object.defineProperty(event, 'target', { value: target })
+    this.dispatchEvent(event)
+  }
+
+  pointerOut({ target = this.icon, pointerType = 'mouse', relatedTarget = null } = {}) {
+    if (relatedTarget === null || !this.button.contains(relatedTarget)) this.button.hovered = false
+    const event = Object.assign(new Event('pointerout', { bubbles: true }), { pointerType, relatedTarget })
+    Object.defineProperty(event, 'target', { value: target })
+    this.dispatchEvent(event)
+  }
+
+  focusButton() {
+    (this.ownerDocument as { activeElement: unknown }).activeElement = this.button
+    const event = new Event('focusin', { bubbles: true })
+    Object.defineProperty(event, 'target', { value: this.button })
+    this.dispatchEvent(event)
+  }
+
+  blurButton(relatedTarget: unknown = null) {
+    const event = Object.assign(new Event('focusout', { bubbles: true }), { relatedTarget })
+    Object.defineProperty(event, 'target', { value: this.button })
+    this.dispatchEvent(event)
+    ;(this.ownerDocument as { activeElement: unknown }).activeElement = relatedTarget
   }
 }
 
@@ -295,4 +411,106 @@ test('has no alternate click without a safe preview, or after overlay unmount', 
   overlay.document.documentElement.toggleAttribute(accelerated, true)
   assert.deepEqual(ready.click(), nativeClick)
   assert.deepEqual(overlay.submissions, [['main', 'queue', 'click']])
+})
+
+test('updates visible send tooltip to the complementary action while Cmd/Ctrl is held and restores it on release or state change', t => {
+  const overlay = mount()
+  t.after(overlay.dispose)
+  const css = overlay.render({ [queue]: '排队发送', [steer]: '插话发送' }).props.children
+  assert.match(css, /\[role="tooltip"\]\[data-dsh-composer-queue-indicator-tooltip\] > span:first-child \{ display: none; \}/u)
+  assert.match(css, /content: attr\(data-dsh-composer-queue-indicator-tooltip\);/u)
+  const queueOnlyCss = overlay.render({ [queue]: '排队发送' }).props.children
+  assert.doesNotMatch(queueOnlyCss, /data-dsh-composer-queue-indicator-tooltip/u)
+
+  const card = overlay.attach({ [queue]: '排队发送', [steer]: '插话发送' })
+  card.label = '排队发送'
+  const queueTip = new TooltipFixture('排队发送')
+  overlay.tooltips.push(queueTip)
+
+  // Hovering queue button, then holding Cmd swaps tooltip immediately to steer.
+  card.pointerOver()
+  assert.equal(queueTip.getAttribute(tooltipAttr), null)
+  key(overlay.window, 'keydown', 'Meta')
+  assert.equal(queueTip.getAttribute(tooltipAttr), '插话发送')
+  // Moving pointer within button children keeps the alternate tooltip active.
+  card.pointerOut({ target: card.button, relatedTarget: card.icon })
+  assert.equal(queueTip.getAttribute(tooltipAttr), '插话发送')
+  // Releasing Cmd immediately restores the native tooltip text.
+  key(overlay.window, 'keyup', 'Meta', { metaKey: true })
+  assert.equal(queueTip.getAttribute(tooltipAttr), null)
+
+  // Holding Ctrl on a default-steer button updates tooltip to queue, including tooltips mounted after Ctrl is pressed.
+  card.label = '插话发送'
+  overlay.tooltips.length = 0
+  key(overlay.window, 'keydown', 'Control')
+  const prefitSteerTip = new TooltipFixture('插话发送', {
+    style: { visibility: 'hidden', left: '193px', top: '100px' },
+  })
+  overlay.tooltips.push(prefitSteerTip)
+  FakeMutationObserver.notify(overlay.body)
+  assert.equal(prefitSteerTip.getAttribute(tooltipAttr), '排队发送')
+
+  // When the underlying button leaves queue/steer (e.g. agent finishes -> Send), the override clears immediately.
+  card.label = '发送消息'
+  FakeMutationObserver.notify(card)
+  assert.equal(prefitSteerTip.getAttribute(tooltipAttr), null)
+
+  // Keyboard focus also updates and clears on blur, even while activeElement still points to the leaving button during focusout.
+  card.pointerOut()
+  card.label = '排队发送'
+  overlay.tooltips.length = 0
+  const focusTip = new TooltipFixture('排队发送')
+  overlay.tooltips.push(focusTip)
+  card.focusButton()
+  assert.equal(focusTip.getAttribute(tooltipAttr), '插话发送')
+  card.blurButton()
+  assert.equal(focusTip.getAttribute(tooltipAttr), null)
+
+  // Plugin disposal removes any active tooltip override.
+  card.pointerOver()
+  assert.equal(focusTip.getAttribute(tooltipAttr), '插话发送')
+  overlay.dispose()
+  assert.equal(focusTip.getAttribute(tooltipAttr), null)
+})
+
+test('does not override unrelated, shortcut, pinned, hidden, touch, or non-plain-editor tooltips', t => {
+  const overlay = mount()
+  t.after(overlay.dispose)
+  const card = overlay.attach(labels)
+  card.label = 'Queue'
+
+  const distantTip = new TooltipFixture('Queue', { rect: { left: 10, right: 60, top: 10, bottom: 34, width: 50, height: 24 } })
+  const shortcutTip = new TooltipFixture('Queue', { hasShortcut: true })
+  const pinnedTip = new TooltipFixture('Queue', { pinned: true })
+  const foreignLabelTip = new TooltipFixture('Send')
+  const matchingTip = new TooltipFixture('Queue')
+  overlay.tooltips.push(distantTip, shortcutTip, pinnedTip, foreignLabelTip)
+
+  // Touch hover must not activate tooltip override.
+  card.pointerOver({ pointerType: 'touch' })
+  key(overlay.window, 'keydown', 'Meta')
+  overlay.tooltips.push(matchingTip)
+  FakeMutationObserver.notify(overlay.body)
+  assert.equal(matchingTip.getAttribute(tooltipAttr), null)
+
+  // Mouse hover only tags the matching anchor tooltip, never distant, shortcut, pinned, or foreign-label bubbles.
+  card.pointerOver()
+  assert.equal(matchingTip.getAttribute(tooltipAttr), 'Steer')
+  assert.equal(distantTip.getAttribute(tooltipAttr), null)
+  assert.equal(shortcutTip.getAttribute(tooltipAttr), null)
+  assert.equal(pinnedTip.getAttribute(tooltipAttr), null)
+  assert.equal(foreignLabelTip.getAttribute(tooltipAttr), null)
+
+  // Hidden native button (e.g. caesura append mode) clears the override.
+  card.button.visibility = 'hidden'
+  FakeMutationObserver.notify(card)
+  assert.equal(matchingTip.getAttribute(tooltipAttr), null)
+  card.button.visibility = 'visible'
+  FakeMutationObserver.notify(card)
+  assert.equal(matchingTip.getAttribute(tooltipAttr), 'Steer')
+
+  // Non-plain or composing editor clears the override.
+  card.plainEditor = false
+  FakeMutationObserver.notify(card)
+  assert.equal(matchingTip.getAttribute(tooltipAttr), null)
 })
