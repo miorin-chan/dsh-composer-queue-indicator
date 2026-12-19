@@ -19,7 +19,7 @@ The screenshots show the Chinese interface.
 
 **Composer during generation**
 
-<picture> <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/main-dark.png"> <img width="646"
+<picture> <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/main-dark.png"> <img width="697"
 alt="Composer with a queued message and a queue icon on Send" src="docs/assets/screenshots/main-light.png"> </picture>
 
 [Project documentation](docs/README.md)
