@@ -17,8 +17,9 @@ Use one installation route so the plugin has only one entry.
 While the agent is busy, the queued message appears above the draft and the send button shows the queue icon.
 The screenshots show the Chinese interface.
 
-| | Light | Dark |
-| --- | --- | --- |
-| Composer during generation | ![Composer with a queued message and a queue icon on Send in the light theme](docs/assets/screenshots/main-light.png) | ![Composer with a queued message and a queue icon on Send in the dark theme](docs/assets/screenshots/main-dark.png) |
+**Composer during generation**
+
+<picture> <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/main-dark.png"> <img width="646"
+alt="Composer with a queued message and a queue icon on Send" src="docs/assets/screenshots/main-light.png"> </picture>
 
 [Project documentation](docs/README.md)

@@ -15,8 +15,9 @@
 
 智能体运行时，已排队的消息位于草稿上方，发送按钮显示排队图标。
 
-| | 浅色 | 深色 |
-| --- | --- | --- |
-| 生成中的输入框 | ![输入框上方的已排队消息与发送按钮上的排队图标（浅色）](docs/assets/screenshots/main-light.png) | ![输入框上方的已排队消息与发送按钮上的排队图标（深色）](docs/assets/screenshots/main-dark.png) |
+**生成中的输入框**
+
+<picture> <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/main-dark.png"> <img
+width="646" alt="输入框上方的已排队消息与发送按钮上的排队图标" src="docs/assets/screenshots/main-light.png"> </picture>
 
 [项目文档](docs/README.md)
