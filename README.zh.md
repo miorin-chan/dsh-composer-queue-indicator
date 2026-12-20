@@ -18,6 +18,6 @@
 **生成中的输入框**
 
 <picture> <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/main-dark.png"> <img
-width="697" alt="输入框上方的已排队消息与发送按钮上的排队图标" src="docs/assets/screenshots/main-light.png"> </picture>
+width="646" alt="输入框上方的已排队消息与发送按钮上的排队图标" src="docs/assets/screenshots/main-light.png"> </picture>
 
 [项目文档](docs/README.md)
