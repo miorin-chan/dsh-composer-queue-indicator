@@ -1,0 +1,92 @@
+import assert from 'node:assert/strict'
+import { readFile, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { bySel, chatNode, composer, fixtureReply, pointerAway, sendDraft, typeDraft, type Pilot } from '@miorin/dsh-plugin-shots'
+
+const current = '先检查桌面版的界面与截图。'
+const queued = '稍后整理无障碍检查项。'
+const draft = '然后起草简短的发布说明。'
+const marker = 'data-dsh-composer-queue-indicator'
+const card = bySel(`[data-composer-card]:has(style[${marker}])`)
+const queueAndComposer = `(() => {
+  for (let el = (${card}); el && el.clientHeight < 300; el = el.parentElement) {
+    if (el.innerText.split('\\n').some(line => line.trim() === ${JSON.stringify(queued)})) return el
+  }
+  return null
+})()`
+const queuedBox = `(() => {
+  const scope = (${queueAndComposer})
+  const composerCard = (${card})
+  if (!scope || !composerCard) return null
+  const maxWidth = composerCard.getBoundingClientRect().width + 2
+  const matches = [...scope.querySelectorAll('*')].filter(el => !el.contains(composerCard)
+    && el.innerText?.split('\\n').some(line => line.trim() === ${JSON.stringify(queued)}))
+  const leaf = matches.at(-1)
+  if (!leaf) return null
+  let best = leaf
+  for (let el = leaf; el && el !== scope && !el.contains(composerCard); el = el.parentElement) {
+    const r = el.getBoundingClientRect()
+    if (r.width > 0 && r.width <= maxWidth) best = el
+  }
+  return best
+})()`
+const queueButton = `(${card})?.querySelector('button[aria-label*="排队"][aria-busy="false"]:enabled') ?? null`
+const indicator = `(() => {
+  const button = ${queueButton}
+  if (!button) return false
+  const arrow = getComputedStyle(button, '::after')
+  const nativeIcon = button.querySelector('svg')
+  return { label: button.getAttribute('aria-label'), glyph: arrow.clipPath.startsWith('path(') && arrow.width === '16px',
+    nativeIconHidden: nativeIcon !== null && getComputedStyle(nativeIcon).display === 'none' }
+})()`
+
+const pilot: Pilot = {
+  model: { replyDelayMs: 12_000 },
+  async seed({ home }) {
+    const patch = join(home, 'profiles/web/cordis.patch.yml')
+    await writeFile(patch, (await readFile(patch, 'utf8')).replace('name: Fixture model', 'name: 演示模型'))
+  },
+  scenes: [{
+    id: 'main',
+    async capture(page) {
+      await sendDraft(page, current)
+      await page.waitFor(`Boolean(${chatNode(fixtureReply)})`)
+      await typeDraft(page, queued)
+      await page.waitFor(`(${indicator})?.glyph === true`)
+      await page.key('Enter')
+      await page.waitFor(`!document.querySelector(${JSON.stringify(composer)})?.innerText.includes(${JSON.stringify(queued)})`)
+      await typeDraft(page, draft)
+      await page.waitFor(`(${indicator})?.glyph === true`)
+      // Verify the modifier preview really shows the complementary (native) action.
+      await page.session.send('Input.dispatchKeyEvent', {
+        type: 'rawKeyDown', key: 'Control', code: 'ControlLeft', windowsVirtualKeyCode: 17, modifiers: 2,
+      })
+      let modifierPreview: unknown
+      try {
+        modifierPreview = await page.waitFor(`(() => {
+          const state = ${indicator}
+          return document.documentElement.hasAttribute('${marker}-accelerated') && state && !state.glyph && !state.nativeIconHidden
+            ? state : false
+        })()`)
+      } finally {
+        await page.session.send('Input.dispatchKeyEvent', {
+          type: 'keyUp', key: 'Control', code: 'ControlLeft', windowsVirtualKeyCode: 17, modifiers: 0,
+        })
+      }
+      await pointerAway(page)
+      const witness = await page.waitFor(`(() => {
+        const state = ${indicator}
+        const outer = ${card}
+        const shownDraft = outer?.querySelector(${JSON.stringify(composer)})?.innerText.trim()
+        const queuedText = document.body.innerText.split('\\n').find(line => line.trim() === ${JSON.stringify(queued)})
+        if (!(${queueAndComposer}) || !state || !state.glyph || !state.nativeIconHidden
+          || !queuedText || shownDraft !== ${JSON.stringify(draft)}) return false
+        return { state, shownDraft, queuedText }
+      })()`)
+      assert.ok(modifierPreview)
+      return { finder: queueAndComposer, frame: [queuedBox, card], padding: 16, witness: { rendered: witness, modifierPreview } }
+    },
+  }],
+}
+
+export default pilot
