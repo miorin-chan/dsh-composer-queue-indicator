@@ -7,7 +7,7 @@ Hold Cmd or Ctrl to switch the icon, tooltip, and mouse click to the complementa
 Release the key to restore the default action and tooltip.
 Keyboard shortcuts are unchanged.
 
-Requires the Web client on DeepSeek Harness `0.2.2-rc.5`.
+Requires the DeepSeek Harness Web client.
 Enable **Queue send indicator** in **Session Modular Improvement Plan**.
 To install it on its own, run `pnpm install` in this checkout and choose the directory in **Plugins → Add plugin**.
 Use one installation route so the plugin has only one entry.
