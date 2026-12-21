@@ -5,6 +5,7 @@
     {
       "id": "enabled",
       "control": "switch",
+      "group": "@miorin/dsh-atlas-profile#input",
       "title": {
         "de": "Anzeige für die Sendewarteschlange",
         "en": "Queue send indicator",
