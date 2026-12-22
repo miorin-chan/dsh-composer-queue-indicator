@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.5 — 2026-12-22
+
+- Update send-button tooltips on modifier preview, reuse singleton stylesheet and inert composer anchor,
+  and expose the native switch to Atlas.
+- Shorten the plugin detail page and refresh bilingual screenshots and localized copy.
+
 ## 0.1.4 — 2026-12-19
 
 - Reconcile stuck modifier key state on pointer and focus events.
