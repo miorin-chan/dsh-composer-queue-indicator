@@ -8,9 +8,8 @@ Release the key to restore the default action and tooltip.
 Keyboard shortcuts are unchanged.
 
 Requires the DeepSeek Harness Web client.
-Enable **Queue send indicator** in **Session Modular Improvement Plan**.
-To install it on its own, run `pnpm install` in this checkout and choose the directory in **Plugins → Add plugin**.
-Use one installation route so the plugin has only one entry.
+Run `pnpm install` in this checkout, choose the directory in **Plugins → Add plugin**,
+and enable **Queue send indicator**.
 
 ## Screenshots
 
