@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Indicador de envío en cola",
-    "description": "Muestra un icono de cola cuando Enter o Mod+Enter pondría el mensaje en cola."
+    "description": "Muestra un icono de cola en el botón de envío cuando el mensaje se pondría en cola."
   }
 }

@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Queue send indicator",
-    "description": "Shows a queue icon when Enter or Mod+Enter would queue the message.",
+    "description": "Shows a queue icon on the send button when sending would queue the message instead.",
     "detail": "docs/DETAIL.md"
   }
 }

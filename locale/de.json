@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Anzeige für die Sendewarteschlange",
-    "description": "Zeigt ein Warteschlangensymbol, wenn Enter oder Mod+Enter die Nachricht einreihen würde."
+    "description": "Zeigt auf der Senden-Schaltfläche ein Warteschlangensymbol, wenn die Nachricht eingereiht würde."
   }
 }
