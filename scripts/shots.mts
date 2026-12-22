@@ -1,21 +1,18 @@
 import assert from 'node:assert/strict'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { bySel, chatNode, composer, fixtureReply, pointerAway, sendDraft, typeDraft, type Pilot } from '@miorin/dsh-plugin-shots'
+import { bySel, chatNode, composer, fixtureText, pointerAway, sendDraft, typeDraft, type Pilot } from '@miorin/dsh-plugin-shots'
 
-const current = '先检查桌面版的界面与截图。'
-const queued = '稍后整理无障碍检查项。'
-const draft = '然后起草简短的发布说明。'
 const marker = 'data-dsh-composer-queue-indicator'
 const card = bySel(`[data-composer-card]:has([${marker}])`)
-const queueAndComposer = `(() => {
+const queueAndComposerFor = (queued: string) => `(() => {
   for (let el = (${card}); el && el.clientHeight < 300; el = el.parentElement) {
     if (el.innerText.split('\\n').some(line => line.trim() === ${JSON.stringify(queued)})) return el
   }
   return null
 })()`
-const queuedBox = `(() => {
-  const scope = (${queueAndComposer})
+const queuedBoxFor = (queued: string) => `(() => {
+  const scope = (${queueAndComposerFor(queued)})
   const composerCard = (${card})
   if (!scope || !composerCard) return null
   const maxWidth = composerCard.getBoundingClientRect().width + 2
@@ -30,9 +27,9 @@ const queuedBox = `(() => {
   }
   return best
 })()`
-const queueButton = `(${card})?.querySelector('button[aria-label*="排队"][aria-busy="false"]:enabled') ?? null`
-const indicator = `(() => {
-  const button = ${queueButton}
+const queueButtonFor = (label: string) => `(${card})?.querySelector('button[aria-label*="${label}"][aria-busy="false"]:enabled') ?? null`
+const indicatorFor = (label: string) => `(() => {
+  const button = ${queueButtonFor(label)}
   if (!button) return false
   const arrow = getComputedStyle(button, '::after')
   const nativeIcon = button.querySelector('svg')
@@ -41,16 +38,23 @@ const indicator = `(() => {
 })()`
 
 const pilot: Pilot = {
+  locales: ['zh', 'en'],
   model: { replyDelayMs: 12_000 },
-  async seed({ home }) {
+  async seed({ home }, { pick }) {
     const patch = join(home, 'profiles/web/cordis.patch.yml')
-    await writeFile(patch, (await readFile(patch, 'utf8')).replace('name: Fixture model', 'name: 演示模型'))
+    await writeFile(patch, (await readFile(patch, 'utf8')).replace('name: Fixture model', `name: ${pick('演示模型', 'Demo model')}`))
   },
   scenes: [{
     id: 'main',
-    async capture(page) {
+    async capture(page, { locale, pick }) {
+      const current = pick('先检查桌面版的界面与截图。', 'Check the desktop interface and screenshots first.')
+      const queued = pick('稍后整理无障碍检查项。', 'List the accessibility checks later.')
+      const draft = pick('然后起草简短的发布说明。', 'Then draft short release notes.')
+      const queueAndComposer = queueAndComposerFor(queued)
+      const queuedBox = queuedBoxFor(queued)
+      const indicator = indicatorFor(pick('排队', 'ueue'))
       await sendDraft(page, current)
-      await page.waitFor(`Boolean(${chatNode(fixtureReply)})`)
+      await page.waitFor(`Boolean(${chatNode(fixtureText(locale).reply)})`)
       await typeDraft(page, queued)
       await page.waitFor(`(${indicator})?.glyph === true`)
       await page.key('Enter')
