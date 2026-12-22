@@ -17,6 +17,7 @@ const GLYPH = 'path("M8 1 L12 5 L10.75 6.25 L8.875 4.375 V8.5 H7.125 V4.375 L5.2
 
 type ResolveInput = () => SessionInput | undefined
 type SubscribeAccelerated = (listener: (active: boolean) => void) => () => void
+type SyncStyles = (queueButton: string, steerButton: string | null) => void
 
 export const inject = ['slots', 'sessions', 'conversation']
 
@@ -26,6 +27,30 @@ export function apply(ctx: Context): void {
     listeners.add(listener)
     return () => { listeners.delete(listener) }
   }
+  let styleElement: HTMLStyleElement | null = null
+  let styleQueue: string | null = null
+  let styleSteer: string | null = null
+  const syncStyles: SyncStyles = (queueButton, steerButton) => {
+    if (styleElement === null || (queueButton === styleQueue && steerButton === styleSteer)) return
+    styleQueue = queueButton
+    styleSteer = steerButton
+    styleElement.textContent = queueStyles(queueButton, steerButton)
+  }
+  ctx.effect(() => {
+    if (typeof document === 'undefined' || !document.head) return () => {}
+    const style = document.createElement('style')
+    style.setAttribute(MARKER, '')
+    document.head.appendChild(style)
+    styleElement = style
+    return () => {
+      style.remove()
+      if (styleElement === style) {
+        styleElement = null
+        styleQueue = null
+        styleSteer = null
+      }
+    }
+  }, `${ID}: styles`)
   ctx.effect(() => observeAcceleratedEnter(active => {
     for (const listener of listeners) listener(active)
   }), `${ID}: keyboard modifier`)
@@ -37,6 +62,7 @@ export function apply(ctx: Context): void {
         return binding === undefined ? undefined : ctx.conversation.input.for(binding.ctx)
       },
       subscribeAccelerated,
+      syncStyles,
     }),
   }, QueueGlyph)), `${ID}: composer overlay`)
 }
@@ -92,9 +118,10 @@ function isAccelerated(event: ModifierEvent): boolean {
   return control !== meta && !alt && !shift && !altGraph
 }
 
-function QueueGlyph({ t, resolveInput, subscribeAccelerated }: PropsLocale<typeof LOCALE> & {
+function QueueGlyph({ t, resolveInput, subscribeAccelerated, syncStyles }: PropsLocale<typeof LOCALE> & {
   resolveInput: ResolveInput
   subscribeAccelerated: SubscribeAccelerated
+  syncStyles: SyncStyles
 }) {
   const plainLabels = [t('input.send'), t('input.stop'), t('input.sending'), t('input.continue')]
   const queue = t('input.send.queue')
@@ -103,15 +130,18 @@ function QueueGlyph({ t, resolveInput, subscribeAccelerated }: PropsLocale<typeo
   const queueButton = primaryButton(queue)
   const steerButton = steer && steer !== 'input.send.steer' && !plainLabels.includes(steer) ? primaryButton(steer) : null
   let dispose: (() => void) | undefined
-  return createElement('style', {
+  return createElement('span', {
+    hidden: true,
     [MARKER]: '',
-    ref(style: HTMLStyleElement | null) {
+    ref(anchor: HTMLSpanElement | null) {
       dispose?.()
-      dispose = style === null || steerButton === null
-        ? undefined
-        : bindAlternateAction(style, { queue: queueButton, steer: steerButton }, { queue, steer }, resolveInput, subscribeAccelerated)
+      dispose = undefined
+      if (anchor === null) return
+      syncStyles(queueButton, steerButton)
+      if (steerButton !== null) {
+        dispose = bindAlternateAction(anchor, { queue: queueButton, steer: steerButton }, { queue, steer }, resolveInput, subscribeAccelerated)
+      }
     },
-    children: queueStyles(queueButton, steerButton),
   })
 }
 
@@ -186,14 +216,14 @@ function findNativeTooltip(doc: Document, button: Element, expectedLabel: string
 }
 
 function bindAlternateAction(
-  style: HTMLStyleElement,
+  anchor: HTMLElement,
   selectors: AlternateSelectors,
   labels: AlternateLabels,
   resolveInput: ResolveInput,
   subscribeAccelerated: SubscribeAccelerated,
 ) {
-  const card = style.closest<HTMLDivElement>(CARD)
-  const doc = style.ownerDocument
+  const card = anchor.closest<HTMLDivElement>(CARD)
+  const doc = anchor.ownerDocument
   const { documentElement } = doc
   if (card === null || !CSS.supports('clip-path', GLYPH)) return
 

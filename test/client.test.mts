@@ -71,6 +71,40 @@ class FakeMutationObserver {
   }
 }
 
+class StyleElementFixture {
+  attributes = new Map<string, string>()
+  parent: HeadFixture | null = null
+  writes = 0
+  #textContent = ''
+
+  get textContent() { return this.#textContent }
+  set textContent(value: string) {
+    this.writes++
+    this.#textContent = value
+  }
+
+  setAttribute(name: string, value: string) { this.attributes.set(name, value) }
+  getAttribute(name: string) { return this.attributes.get(name) ?? null }
+  remove() {
+    if (this.parent === null) return
+    const index = this.parent.children.indexOf(this)
+    if (index >= 0) this.parent.children.splice(index, 1)
+    this.parent = null
+  }
+}
+
+class HeadFixture {
+  children: StyleElementFixture[] = []
+  appends = 0
+
+  appendChild(node: StyleElementFixture) {
+    this.appends++
+    node.parent = this
+    this.children.push(node)
+    return node
+  }
+}
+
 function mount() {
   const attrs = new Set<string>()
   const window = Object.assign(new EventTarget(), {
@@ -79,6 +113,7 @@ function mount() {
     },
   })
   const tooltips: TooltipFixture[] = []
+  const head = new HeadFixture()
   const body = {
     querySelectorAll(selector: string) {
       assert.match(selector, /^:scope > \[role="tooltip"\]\[data-portal\]/u)
@@ -91,7 +126,12 @@ function mount() {
   const document = Object.assign(new EventTarget(), {
     activeElement: null as ElementFixture | null,
     defaultView: window,
+    head,
     body,
+    createElement(tag: string) {
+      assert.equal(tag, 'style')
+      return new StyleElementFixture()
+    },
     documentElement: {
       hasAttribute(name: string) { return attrs.has(name) },
       toggleAttribute(name: string, force?: boolean) { if (force) attrs.add(name); else attrs.delete(name) },
@@ -106,7 +146,7 @@ function mount() {
   })
   let renderEntry
   const disposers = []
-  const detachments = []
+  const detachments = new Set<() => void>()
   const sessions = new Map<string, { ctx: { id: string } }>()
   const submissions = []
   plugin.apply({
@@ -123,7 +163,7 @@ function mount() {
         renderEntry = (dictionary, sessionId) => render({ ...inject(sessionId), t: key => dictionary[key] ?? key })
         return () => {
           renderEntry = undefined
-          for (const detach of detachments) detach()
+          for (const detach of [...detachments]) detach()
         }
       },
     },
@@ -134,13 +174,19 @@ function mount() {
       sessions.set(sessionId, { ctx: { id: sessionId } })
       const card = new ComposerFixture(document)
       const element = renderEntry(dictionary, sessionId)
-      element?.ref(card.style)
-      detachments.push(() => element?.ref(null))
+      element?.props.ref(card.anchor)
+      const detach = () => {
+        if (!detachments.delete(detach)) return
+        element?.props.ref(null)
+      }
+      detachments.add(detach)
+      card.detach = detach
       return card
     },
     dispose() { for (const dispose of disposers) dispose() },
     get accelerated() { return attrs.has(accelerated) },
-    window, document, body, tooltips, browser, sessions, submissions,
+    get style() { return head.children[0] },
+    window, document, head, body, tooltips, browser, sessions, submissions,
   }
 }
 
@@ -162,7 +208,8 @@ class ElementFixture extends EventTarget {
 }
 
 class ComposerFixture extends ElementFixture {
-  style
+  anchor
+  detach = () => {}
   button = new ElementFixture()
   icon = new ElementFixture()
   label = ''
@@ -172,8 +219,8 @@ class ComposerFixture extends ElementFixture {
   constructor(document) {
     super()
     this.ownerDocument = document
-    this.style = Object.assign(new ElementFixture(), { ownerDocument: document })
-    this.style.routes.set(cardSelector, this)
+    this.anchor = Object.assign(new ElementFixture(), { ownerDocument: document })
+    this.anchor.routes.set(cardSelector, this)
     this.button.ownerDocument = document
     this.button.childrenSet.add(this.icon)
     this.button.routes.set('button', this.button).set(cardSelector, this)
@@ -241,28 +288,65 @@ function key(target, type, key, { ctrlKey = false, metaKey = false, altKey = fal
   assert.equal(event.defaultPrevented, false)
 }
 
-test('registers a removable local style in the composer overlay', () => {
+test('registers an inert overlay anchor with a single removable head stylesheet', () => {
   assert.deepEqual(plugin.inject, ['slots', 'sessions', 'conversation'])
   const overlay = mount()
+  assert.equal(overlay.head.children.length, 1)
+  assert.equal(overlay.style.getAttribute(`data-${id}`), '')
+  assert.equal(overlay.style.textContent, '')
+
   const result = overlay.render({ [queue]: '排队发送' })
-  assert.equal(result.type, 'style')
+  assert.equal(result.type, 'span')
+  assert.equal(result.props.hidden, true)
   assert.equal(result.props[`data-${id}`], '')
-  assert.match(result.props.children, /\[data-composer-card\]:has\(> \[data-composer-overlay\]/u)
-  assert.match(result.props.children, /button\[type="button"\]\[aria-busy="false"\]\[aria-label="排队发送"\]:enabled:has\(> svg\[aria-hidden="true"\]\)/u)
-  assert.match(result.props.children, /@supports \(clip-path: path\("M8 1 /u)
-  assert.match(result.props.children, /::after\s*\{[^}]+width: 16px;[^}]+clip-path: path\("M8 1 /u)
+  assert.equal(result.props.children, undefined)
   assert.equal(result.props.onClick, undefined)
+
+  overlay.attach({ [queue]: '排队发送' })
+  assert.equal(overlay.head.children.length, 1)
+  assert.match(overlay.style.textContent, /\[data-composer-card\]:has\(> \[data-composer-overlay\] \[data-dsh-composer-queue-indicator\]\)/u)
+  assert.match(overlay.style.textContent, /button\[type="button"\]\[aria-busy="false"\]\[aria-label="排队发送"\]:enabled:has\(> svg\[aria-hidden="true"\]\)/u)
+  assert.match(overlay.style.textContent, /@supports \(clip-path: path\("M8 1 /u)
+  assert.match(overlay.style.textContent, /::after\s*\{[^}]+width: 16px;[^}]+clip-path: path\("M8 1 /u)
+
   overlay.dispose()
+  assert.equal(overlay.head.children.length, 0)
   assert.equal(overlay.render({ [queue]: '排队发送' }), undefined)
+  // Stale ref callbacks after dispose do not re-insert head styles or throw.
+  result.props.ref(new ComposerFixture(overlay.document).anchor)
+  assert.equal(overlay.head.children.length, 0)
 })
 
-test('uses the current native label and escapes it as a CSS string', () => {
+test('reuses the single head style across session remounts and updates it only when locale selectors change', () => {
   const overlay = mount()
-  const first = overlay.render({ [queue]: '排队发送' }).props.children
-  const next = overlay.render({ [queue]: 'Queue "later"\\next\nline' }).props.children
-  assert.match(first, /aria-label="排队发送"/u)
-  assert.match(next, /\[aria-label="Queue \\22 later\\22 \\5c next\\a line"\]/u)
-  assert.doesNotMatch(next, /排队发送/u)
+  const styleNode = overlay.style
+
+  const first = overlay.attach({ [queue]: '排队发送', [steer]: '插话发送' }, 'session-1')
+  assert.equal(overlay.head.appends, 1)
+  assert.equal(styleNode.writes, 1)
+  assert.match(styleNode.textContent, /aria-label="排队发送"/u)
+
+  // Unmounting one session and mounting another with the same locale reuses the stylesheet without rewriting it.
+  first.detach()
+  const second = overlay.attach({ [queue]: '排队发送', [steer]: '插话发送' }, 'session-2')
+  const third = overlay.attach({ [queue]: '排队发送', [steer]: '插话发送' }, 'session-3')
+  assert.equal(overlay.head.children.length, 1)
+  assert.equal(overlay.head.children[0], styleNode)
+  assert.equal(overlay.head.appends, 1)
+  assert.equal(styleNode.writes, 1)
+
+  // Switching locale updates textContent in place and escapes special characters as CSS strings.
+  second.detach()
+  third.detach()
+  overlay.attach({ [queue]: 'Queue "later"\\next\nline' }, 'session-4')
+  assert.equal(overlay.head.children[0], styleNode)
+  assert.equal(overlay.head.appends, 1)
+  assert.equal(styleNode.writes, 2)
+  assert.match(styleNode.textContent, /\[aria-label="Queue \\22 later\\22 \\5c next\\a line"\]/u)
+  assert.doesNotMatch(styleNode.textContent, /排队发送/u)
+  assert.doesNotMatch(styleNode.textContent, /data-dsh-composer-queue-indicator-tooltip/u)
+  overlay.dispose()
+  assert.equal(overlay.head.children.length, 0)
 })
 
 test('leaves the original icon if the queue label is absent or ambiguous', () => {
@@ -272,14 +356,17 @@ test('leaves the original icon if the queue label is absent or ambiguous', () =>
   for (const other of ['input.send', 'input.send.steer', 'input.stop', 'input.sending', 'input.continue']) {
     assert.equal(overlay.render({ [queue]: 'Send', [other]: 'Send' }), null)
   }
-  assert.equal(overlay.render({ [queue]: 'Queue', [steer]: 'Steer' }).type, 'style')
-  const ambiguousSteer = overlay.render({ [queue]: 'Queue', [steer]: 'Send', 'input.send': 'Send' }).props.children
-  assert.doesNotMatch(ambiguousSteer, /aria-label="Send"/u)
+  assert.equal(overlay.style.writes, 0)
+  assert.equal(overlay.render({ [queue]: 'Queue', [steer]: 'Steer' }).type, 'span')
+  overlay.attach({ [queue]: 'Queue', [steer]: 'Send', 'input.send': 'Send' })
+  assert.doesNotMatch(overlay.style.textContent, /aria-label="Send"/u)
+  overlay.dispose()
 })
 
 test('shows queue on the native Queue label without Mod and on Steer with Mod', () => {
   const overlay = mount()
-  const css = overlay.render({ [queue]: '排队发送', [steer]: '插话发送' }).props.children
+  overlay.attach({ [queue]: '排队发送', [steer]: '插话发送' })
+  const css = overlay.style.textContent
   assert.match(css, /:root:not\(\[data-dsh-composer-queue-indicator-accelerated\]\) [^,]+\[aria-label="排队发送"\]/u)
   assert.match(css, /:root\[data-dsh-composer-queue-indicator-accelerated\] [^,]+\[aria-label="插话发送"\]/u)
   overlay.dispose()
@@ -416,13 +503,13 @@ test('has no alternate click without a safe preview, or after overlay unmount', 
 test('updates visible send tooltip to the complementary action while Cmd/Ctrl is held and restores it on release or state change', t => {
   const overlay = mount()
   t.after(overlay.dispose)
-  const css = overlay.render({ [queue]: '排队发送', [steer]: '插话发送' }).props.children
-  assert.match(css, /\[role="tooltip"\]\[data-dsh-composer-queue-indicator-tooltip\] > span:first-child \{ display: none; \}/u)
-  assert.match(css, /content: attr\(data-dsh-composer-queue-indicator-tooltip\);/u)
-  const queueOnlyCss = overlay.render({ [queue]: '排队发送' }).props.children
-  assert.doesNotMatch(queueOnlyCss, /data-dsh-composer-queue-indicator-tooltip/u)
+  const queueOnly = overlay.attach({ [queue]: '排队发送' }, 'queue-only')
+  assert.doesNotMatch(overlay.style.textContent, /data-dsh-composer-queue-indicator-tooltip/u)
+  queueOnly.detach()
 
   const card = overlay.attach({ [queue]: '排队发送', [steer]: '插话发送' })
+  assert.match(overlay.style.textContent, /\[role="tooltip"\]\[data-dsh-composer-queue-indicator-tooltip\] > span:first-child \{ display: none; \}/u)
+  assert.match(overlay.style.textContent, /content: attr\(data-dsh-composer-queue-indicator-tooltip\);/u)
   card.label = '排队发送'
   const queueTip = new TooltipFixture('排队发送')
   overlay.tooltips.push(queueTip)

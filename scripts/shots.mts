@@ -7,7 +7,7 @@ const current = '先检查桌面版的界面与截图。'
 const queued = '稍后整理无障碍检查项。'
 const draft = '然后起草简短的发布说明。'
 const marker = 'data-dsh-composer-queue-indicator'
-const card = bySel(`[data-composer-card]:has(style[${marker}])`)
+const card = bySel(`[data-composer-card]:has([${marker}])`)
 const queueAndComposer = `(() => {
   for (let el = (${card}); el && el.clientHeight < 300; el = el.parentElement) {
     if (el.innerText.split('\\n').some(line => line.trim() === ${JSON.stringify(queued)})) return el
