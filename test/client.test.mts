@@ -1,22 +1,12 @@
 import assert from 'node:assert/strict'
-import { createRequire } from 'node:module'
 import { test } from 'node:test'
+import { createTestContext, loadClientBundle } from '@miorin/dsh-plugin-test-kit'
 
 const id = 'dsh-composer-queue-indicator'
 const slot = 'conversation.input.overlay'
-const require = createRequire(import.meta.url)
-let plugin
-
-globalThis.window = {
-  __ModuleLoader__: {
-    load({ id: moduleId, factory }) {
-      assert.equal(moduleId, `@miorin/${id}`)
-      plugin = factory(require)
-    },
-  },
-}
-await import('../client.js')
-delete globalThis.window
+const { plugin } = loadClientBundle(new URL('../client.js', import.meta.url), {
+  expectedId: `@miorin/${id}`,
+})
 
 const accelerated = `data-${id}-accelerated`
 const tooltipAttr = `data-${id}-tooltip`
@@ -144,33 +134,36 @@ function mount() {
     window, document, Element: ElementFixture, MutationObserver: FakeMutationObserver,
     CSS: { supports: () => browser.supportsGlyph },
   })
-  let renderEntry
-  const disposers = []
   const detachments = new Set<() => void>()
   const sessions = new Map<string, { ctx: { id: string } }>()
-  const submissions = []
-  plugin.apply({
-    effect(install) { disposers.push(install()) },
-    sessions: { binding: sessionId => sessions.get(sessionId) },
-    conversation: { input: { for: ctx => ({ submit: (mode, source) => submissions.push([ctx.id, mode, source]) }) } },
-    slots: {
-      inject(name, install) {
-        assert.equal(name, slot)
-        return install()
-      },
-      register({ inject, ...options }, render) {
-        assert.deepEqual(options, { name: slot, id, locale: 'conversation' })
-        renderEntry = (dictionary, sessionId) => render({ ...inject(sessionId), t: key => dictionary[key] ?? key })
-        return () => {
-          renderEntry = undefined
-          for (const detach of [...detachments]) detach()
-        }
+  const submissions: [string, string, string][] = []
+  const ctx = createTestContext({
+    services: {
+      sessions: { binding: (sessionId: string) => sessions.get(sessionId) },
+      conversation: {
+        input: {
+          for: (sessionCtx: { id: string }) => ({
+            submit: (mode: string, source: string) => submissions.push([sessionCtx.id, mode, source]),
+          }),
+        },
       },
     },
   })
+  plugin.apply(ctx)
+  const entry = ctx.slots.require(slot)
+  assert.deepEqual(
+    { name: entry.options.name, id: entry.options.id, locale: entry.options.locale },
+    { name: slot, id, locale: 'conversation' },
+  )
+  const renderEntry = (dictionary: Record<string, string>, sessionId: string) => {
+    const current = ctx.slots.get(slot)
+    if (!current) return undefined
+    const injected = (current.options.inject as (id: string) => Record<string, unknown>)(sessionId)
+    return current.component({ ...injected, t: (key: string) => dictionary[key] ?? key })
+  }
   return {
-    render(dictionary) { return renderEntry?.(dictionary, 'main') },
-    attach(dictionary, sessionId = 'main') {
+    render(dictionary: Record<string, string>) { return renderEntry(dictionary, 'main') },
+    attach(dictionary: Record<string, string>, sessionId = 'main') {
       sessions.set(sessionId, { ctx: { id: sessionId } })
       const card = new ComposerFixture(document)
       const element = renderEntry(dictionary, sessionId)
@@ -183,7 +176,11 @@ function mount() {
       card.detach = detach
       return card
     },
-    dispose() { for (const dispose of disposers) dispose() },
+    dispose() {
+      for (const detach of [...detachments]) detach()
+      ctx.disposeSync()
+      ctx.assertClean()
+    },
     get accelerated() { return attrs.has(accelerated) },
     get style() { return head.children[0] },
     window, document, head, body, tooltips, browser, sessions, submissions,

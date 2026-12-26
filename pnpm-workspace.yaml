@@ -4,3 +4,5 @@ autoInstallPeers: false
 # esbuild uses its optional platform binary.
 allowBuilds:
   'esbuild@0.28.2': false
+minimumReleaseAgeExclude:
+  - '@miorin/dsh-plugin-test-kit@0.1.1'
