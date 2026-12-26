@@ -13,6 +13,7 @@ const ACCELERATED = `${MARKER}-accelerated`
 const TOOLTIP_LABEL = `${MARKER}-tooltip`
 const CARD = '[data-composer-card]'
 const EDITOR = '> [data-input-scroll] [data-composer-input][contenteditable="true"][data-phase="plain"]:not([data-composer-composing])'
+const ICON = '> svg[aria-hidden="true"]'
 const GLYPH = 'path("M8 1 L12 5 L10.75 6.25 L8.875 4.375 V8.5 H7.125 V4.375 L5.25 6.25 L4 5 Z M2 10 H14 V11.75 H2 Z M4 13 H12 V14.75 H4 Z")'
 
 type ResolveInput = () => SessionInput | undefined
@@ -139,7 +140,8 @@ function QueueGlyph({ t, resolveInput, subscribeAccelerated, syncStyles }: Props
       if (anchor === null) return
       syncStyles(queueButton, steerButton)
       if (steerButton !== null) {
-        dispose = bindAlternateAction(anchor, { queue: queueButton, steer: steerButton }, { queue, steer }, resolveInput, subscribeAccelerated)
+        const selectors = { queue: `${queueButton}:has(${ICON})`, steer: `${steerButton}:has(${ICON})` }
+        dispose = bindAlternateAction(anchor, selectors, { queue, steer }, resolveInput, subscribeAccelerated)
       }
     },
   })
@@ -150,7 +152,8 @@ function primaryButton(label: string): string {
   // InputBar.tsx (primaryLabel / primary button). The localized name already
   // reflects the delivery policy, upload gates, commands, and permissions.
   const escaped = label.replace(/["\\\u0000-\u001f\u007f]/gu, char => `\\${char.charCodeAt(0).toString(16)} `)
-  return `> div > div > button[type="button"][aria-busy="false"][aria-label="${escaped}"]:enabled:has(> svg[aria-hidden="true"])`
+  // Browsers index a rule by its first attribute. Few elements have aria-busy, while every button has a type.
+  return `> div > div > button[aria-busy="false"][type="button"][aria-label="${escaped}"]:enabled`
 }
 
 interface AlternateSelectors {
@@ -387,10 +390,11 @@ function bindAlternateAction(
 
 function queueStyles(queue: string, steer: string | null): string {
   const card = `${CARD}:has(> [data-composer-overlay] [${MARKER}]):has(${EDITOR})`
-  const primary = steer === null ? `${card} ${queue}` : `:is(
+  const primary = `${steer === null ? `${card} ${queue}` : `:is(
     :root:not([${ACCELERATED}]) ${card} ${queue},
     :root[${ACCELERATED}] ${card} ${steer}
-  )`
+  )`}:has(${ICON})`
+  const icon = [queue, ...(steer === null ? [] : [steer])].map(button => `${CARD} ${button} ${ICON}`).join(', ')
   const tooltipSwap = steer === null ? '' : `
   [role="tooltip"][${TOOLTIP_LABEL}] > span:first-child { display: none; }
   [role="tooltip"][${TOOLTIP_LABEL}]::after {
@@ -398,9 +402,12 @@ function queueStyles(queue: string, steer: string | null): string {
     min-width: 0;
   }`
   // Compact arrow over two stacked lines. A CSS path needs no image load.
+  // `primary` contains `:has()`. Continuing it to the icon would restyle every icon on the page with each change in
+  // the composer, so the button passes the icon's `display` down. `inline` is what an icon has without this rule.
   return `
 @supports (clip-path: ${GLYPH}) {
-  ${primary} > svg { display: none; }
+  ${primary} { --dsh-composer-queue-icon: none; }
+  ${icon} { display: var(--dsh-composer-queue-icon, inline); }
   ${primary}::after {
     content: "";
     display: block;

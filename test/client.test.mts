@@ -302,7 +302,7 @@ test('registers an inert overlay anchor with a single removable head stylesheet'
   overlay.attach({ [queue]: '排队发送' })
   assert.equal(overlay.head.children.length, 1)
   assert.match(overlay.style.textContent, /\[data-composer-card\]:has\(> \[data-composer-overlay\] \[data-dsh-composer-queue-indicator\]\)/u)
-  assert.match(overlay.style.textContent, /button\[type="button"\]\[aria-busy="false"\]\[aria-label="排队发送"\]:enabled:has\(> svg\[aria-hidden="true"\]\)/u)
+  assert.match(overlay.style.textContent, /button\[aria-busy="false"\]\[type="button"\]\[aria-label="排队发送"\]:enabled:has\(> svg\[aria-hidden="true"\]\)/u)
   assert.match(overlay.style.textContent, /@supports \(clip-path: path\("M8 1 /u)
   assert.match(overlay.style.textContent, /::after\s*\{[^}]+width: 16px;[^}]+clip-path: path\("M8 1 /u)
 
