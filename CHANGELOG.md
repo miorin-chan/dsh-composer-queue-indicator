@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.7 — 2026-12-28
+
+- Scope the queue indicator styles to the send button so changes no longer trigger style updates for unrelated icons.
+- Minify the client bundle.
+
 ## 0.1.6 — 2026-12-26
 
 - Support the DSH 0.4.0 release line.
