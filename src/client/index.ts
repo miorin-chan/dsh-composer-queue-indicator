@@ -4,6 +4,7 @@ import type {} from '@deepseek-ai/dsh-api-session-controller/client'
 import type { SessionInput } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
+import { isExclusiveModifier, observeModifier } from '@miorin/dsh-client-micro-ui/keyboard'
 
 const ID = 'dsh-composer-queue-indicator'
 const SLOT = 'conversation.input.overlay'
@@ -68,55 +69,25 @@ export function apply(ctx: Context): void {
   }, QueueGlyph)), `${ID}: composer overlay`)
 }
 
-type ModifierEvent = Pick<MouseEvent | KeyboardEvent, 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey'> & {
-  readonly type?: string
-  readonly key?: string
-  getModifierState?(keyArg: string): boolean
-}
-
 function observeAcceleratedEnter(onChange: (active: boolean) => void): () => void {
   let active = false
   const root = document.documentElement
-  const set = (next: boolean) => {
+  // Match the native composer keymap (0.2.2-rc.5, input/editor/keymap.ts):
+  // either Ctrl or Meta, but no Shift, Alt, AltGraph, or Ctrl+Meta chord.
+  const observer = observeModifier(isExclusiveModifier, next => {
     if (active === next) return
     active = next
     root.toggleAttribute(ACCELERATED, next)
     onChange(next)
-  }
-  // Match the native composer keymap (0.2.2-rc.5, input/editor/keymap.ts):
-  // either Ctrl or Meta, but no Shift, Alt, AltGraph, or Ctrl+Meta chord.
-  const onKey = (event: KeyboardEvent) => set(isAccelerated(event))
-  // Reconcile stuck modifier state (e.g. OS hotkey swallowed keyup without blurring) on pointer input.
-  const onPointer = (event: MouseEvent) => {
-    if (active && !isAccelerated(event)) set(false)
-  }
-  const reset = () => set(false)
-  const controller = new AbortController()
-  const { signal } = controller
-  window.addEventListener('keydown', onKey, { capture: true, passive: true, signal })
-  window.addEventListener('keyup', onKey, { capture: true, passive: true, signal })
-  window.addEventListener('pointermove', onPointer, { capture: true, passive: true, signal })
-  window.addEventListener('pointerdown', onPointer, { capture: true, passive: true, signal })
-  window.addEventListener('mousedown', onPointer, { capture: true, passive: true, signal })
-  window.addEventListener('blur', reset, { signal })
-  window.addEventListener('focus', reset, { signal })
-  document.addEventListener('visibilitychange', reset, { signal })
+  })
   return () => {
-    controller.abort()
-    set(false)
+    observer.dispose()
+    if (active) {
+      active = false
+      onChange(false)
+    }
     root.removeAttribute(ACCELERATED)
   }
-}
-
-function isAccelerated(event: ModifierEvent): boolean {
-  // A modifier key's own keydown can omit its flag, and keyup can retain it on some inputs.
-  const keyState = (key: string, flag: boolean) => (event.key === key ? event.type === 'keydown' : flag)
-  const control = keyState('Control', event.ctrlKey)
-  const meta = keyState('Meta', event.metaKey)
-  const alt = keyState('Alt', event.altKey)
-  const shift = keyState('Shift', event.shiftKey)
-  const altGraph = event.key === 'AltGraph' ? event.type === 'keydown' : event.getModifierState?.('AltGraph') === true
-  return control !== meta && !alt && !shift && !altGraph
 }
 
 function QueueGlyph({ t, resolveInput, subscribeAccelerated, syncStyles }: PropsLocale<typeof LOCALE> & {
@@ -314,7 +285,7 @@ function bindAlternateAction(
   const onClick = (event: MouseEvent) => {
     // Leave ordinary clicks, context menus, and non-pointer activation to DSH.
     if (event.defaultPrevented || event.button !== 0 || event.detail === 0
-      || !documentElement.hasAttribute(ACCELERATED) || !isAccelerated(event)) return
+      || !documentElement.hasAttribute(ACCELERATED) || !isExclusiveModifier(event)) return
     const button = event.target instanceof Element ? event.target.closest('button') : null
     if (button === null || button.closest(CARD) !== card) return
     const target = resolveTarget(button)
