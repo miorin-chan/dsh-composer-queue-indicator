@@ -1,6 +1,6 @@
 {
   "name": "@miorin/dsh-composer-queue-indicator",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "license": "MIT",
   "description": "Shows a queue icon when Enter or Mod+Enter would queue the message.",
   "type": "module",
@@ -67,7 +67,7 @@
     "@deepseek-ai/dsh-client-ui-conversation": "0.4.0-rc.1",
     "@deepseek-ai/dsh-client-ui-renderer": "0.4.0-rc.1",
     "@deepseek-ai/dsh-client-ui-slots": "0.4.0-rc.1",
-    "@miorin/dsh-client-micro-ui": "link:../../packages/dsh-client-micro-ui",
+    "@miorin/dsh-client-micro-ui": "0.1.2",
     "@miorin/dsh-plugin-test-kit": "0.1.1",
     "@types/node": "22.20.5",
     "@types/react": "19.3.3",

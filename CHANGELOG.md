@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.8 — 2026-12-29
+
+- Reuse modifier helpers from dsh-client-micro-ui.
+
 ## 0.1.7 — 2026-12-28
 
 - Scope the queue indicator styles to the send button so changes no longer trigger style updates for unrelated icons.
