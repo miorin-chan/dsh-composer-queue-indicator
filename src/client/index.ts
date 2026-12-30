@@ -21,9 +21,10 @@ type ResolveInput = () => SessionInput | undefined
 type SubscribeAccelerated = (listener: (active: boolean) => void) => () => void
 type SyncStyles = (queueButton: string, steerButton: string | null) => void
 
-export const inject = ['slots', 'sessions', 'conversation']
+export const inject = ['slots', 'sessions', 'conversation'] satisfies (keyof Context)[]
+type PluginContext = Pick<Context, (typeof inject)[number] | 'effect'>
 
-export function apply(ctx: Context): void {
+export function apply(ctx: PluginContext): void {
   const listeners = new Set<(active: boolean) => void>()
   const subscribeAccelerated: SubscribeAccelerated = listener => {
     listeners.add(listener)
@@ -58,7 +59,7 @@ export function apply(ctx: Context): void {
   }), `${ID}: keyboard modifier`)
   ctx.effect(() => ctx.slots.inject(SLOT, () => ctx.slots.register({
     name: SLOT, id: ID, locale: LOCALE,
-    inject: (sessionId: Parameters<Context['sessions']['binding']>[0]) => ({
+    inject: (sessionId) => ({
       resolveInput: (): SessionInput | undefined => {
         const binding = ctx.sessions.binding(sessionId)
         return binding === undefined ? undefined : ctx.conversation.input.for(binding.ctx)
