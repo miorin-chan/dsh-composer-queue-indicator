@@ -1,6 +1,6 @@
 {
   "name": "@miorin/dsh-composer-queue-indicator",
-  "version": "0.1.8",
+  "version": "0.1.9",
   "license": "MIT",
   "description": "Shows a queue icon when Enter or Mod+Enter would queue the message.",
   "type": "module",
@@ -34,7 +34,7 @@
     "README.zh.md"
   ],
   "engines": {
-    "dsh": ">=0.4.0-rc.1 <0.4.1-0"
+    "dsh": ">=0.4.1-alpha.1 <0.4.2-0"
   },
   "dsh": {
     "bundle": {
@@ -61,12 +61,12 @@
     "check": "pnpm run build:tools && pnpm run test:unit && pnpm run typecheck && node scripts/build.mjs --check && node scripts/sync-types.mjs --check"
   },
   "devDependencies": {
-    "@deepseek-ai/cordis": "4.3.0",
-    "@deepseek-ai/dsh-api-session-controller": "0.4.0-rc.1",
-    "@deepseek-ai/dsh-client-locale": "0.4.0-rc.1",
-    "@deepseek-ai/dsh-client-ui-conversation": "0.4.0-rc.1",
-    "@deepseek-ai/dsh-client-ui-renderer": "0.4.0-rc.1",
-    "@deepseek-ai/dsh-client-ui-slots": "0.4.0-rc.1",
+    "@deepseek-ai/cordis": "4.3.1-alpha.1",
+    "@deepseek-ai/dsh-api-session-controller": "0.4.1-alpha.1",
+    "@deepseek-ai/dsh-client-locale": "0.4.1-alpha.1",
+    "@deepseek-ai/dsh-client-ui-conversation": "0.4.1-alpha.1",
+    "@deepseek-ai/dsh-client-ui-renderer": "0.4.1-alpha.1",
+    "@deepseek-ai/dsh-client-ui-slots": "0.4.1-alpha.1",
     "@miorin/dsh-client-micro-ui": "0.1.2",
     "@miorin/dsh-plugin-test-kit": "0.1.1",
     "@types/node": "22.20.5",
