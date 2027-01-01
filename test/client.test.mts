@@ -226,12 +226,11 @@ class ComposerFixture extends ElementFixture {
   }
 
   querySelector(selector) {
-    assert.match(selector, /^:scope > /u)
     if (selector.includes('[data-composer-input]')) {
-      assert.match(selector, /\[contenteditable="true"\]\[data-phase="plain"\]:not\(\[data-composer-composing\]\)/u)
+      assert.match(selector, /^:scope \[data-input-scroll\] \[data-composer-input\]\[contenteditable="true"\]\[data-phase="plain"\]:not\(\[data-composer-composing\]\)$/u)
       return this.plainEditor ? this : null
     }
-    assert.match(selector, /\[aria-busy="false"\].*:enabled/u)
+    assert.match(selector, /^:scope > div > div > button\[aria-busy="false"\].*:enabled/u)
     return this.enabled && selector.includes(`[aria-label="${this.label}"]`) ? this.button : null
   }
 
@@ -597,4 +596,18 @@ test('does not override unrelated, shortcut, pinned, hidden, touch, or non-plain
   card.plainEditor = false
   FakeMutationObserver.notify(card)
   assert.equal(matchingTip.getAttribute(tooltipAttr), null)
+})
+
+test('matches wrapped div.draft editor markup and expanded composer state', t => {
+  const overlay = mount()
+  t.after(overlay.dispose)
+  const card = overlay.attach({ [queue]: 'Queue', [steer]: 'Steer' })
+  assert.doesNotMatch(overlay.style.textContent, /:has\(>\s*\[data-input-scroll\]/u)
+  assert.match(overlay.style.textContent, /\[data-input-scroll\] \[data-composer-input\]/u)
+  card.label = 'Queue'
+  key(overlay.window, 'keydown', 'Meta')
+  const click = card.click()
+  assert.equal(click.canceled, true)
+  assert.equal(click.stopped, true)
+  assert.deepEqual(overlay.submissions, [['main', 'steer', 'click']])
 })

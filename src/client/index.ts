@@ -13,7 +13,7 @@ const MARKER = 'data-dsh-composer-queue-indicator'
 const ACCELERATED = `${MARKER}-accelerated`
 const TOOLTIP_LABEL = `${MARKER}-tooltip`
 const CARD = '[data-composer-card]'
-const EDITOR = '> [data-input-scroll] [data-composer-input][contenteditable="true"][data-phase="plain"]:not([data-composer-composing])'
+const EDITOR = '[data-input-scroll] [data-composer-input][contenteditable="true"][data-phase="plain"]:not([data-composer-composing])'
 const ICON = '> svg[aria-hidden="true"]'
 const GLYPH = 'path("M8 1 L12 5 L10.75 6.25 L8.875 4.375 V8.5 H7.125 V4.375 L5.25 6.25 L4 5 Z M2 10 H14 V11.75 H2 Z M4 13 H12 V14.75 H4 Z")'
 
