@@ -9,4 +9,4 @@ Bundle-specific rules for `@miorin/dsh-composer-queue-indicator`, supplementing 
   and verification records in [docs/README.md](docs/README.md).
 - Maintain all eight locales (`en`, `zh`, `ja`, `de`, `es`, `fr`, `pt`, `ru`) together across `locale/*.json`.
   The Client reuses the original `conversation` namespace, so `locale/*.json` holds only Plugin Manager metadata.
-- Screenshots are defined in `scripts/shots.mts`; refresh them with `npx @miorin/dsh-plugin-shots --write`.
+- Screenshots are defined in `scripts/shots.mts`; refresh them with `pnpm exec dsh-plugin-shots --write`.
