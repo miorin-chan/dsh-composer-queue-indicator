@@ -4,7 +4,7 @@ import type {} from '@deepseek-ai/dsh-api-session-controller/client'
 import type { SessionInput } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
-import { isExclusiveModifier, observeModifier } from '@miorin/dsh-client-micro-ui/keyboard'
+import { isExclusiveModifier, observeModifier } from '@miorin/workbench-ui/keyboard'
 
 const ID = 'dsh-composer-queue-indicator'
 const SLOT = 'conversation.input.overlay'
